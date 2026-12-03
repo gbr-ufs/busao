@@ -2,11 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
 import { randomUUIDv7 } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { isFormEntryLong, renderAdminForm } from "../components/forms";
-import { sessions } from "../db/schema";
 import {
 	progressiveRedirect,
 	progressiveRespond,
@@ -36,7 +35,7 @@ import { getAdminPageContent } from "./admin";
 export async function handleLogin(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	maxSeats: number,
 	route: string,
 	date: Date,
@@ -65,7 +64,7 @@ export async function handleLogin(
 
 	const id = randomUUIDv7();
 
-	database.insert(sessions).values({ id: id }).run();
+	database.query("INSERT INTO sessions (id) VALUES (?);").run(id);
 
 	request.cookies.set("session", id, {
 		httpOnly: true,

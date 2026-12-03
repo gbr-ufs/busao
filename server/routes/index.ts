@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { Database } from "bun:sqlite";
 import { renderTripsForm } from "../components/forms";
 import { renderTripsTable } from "../components/tables";
 import { htmlResponse } from "../responses";
@@ -30,7 +30,7 @@ import { renderTooEarlyPage } from "../views/status/unauthorized";
  */
 export function renderIndexPage(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	route: string,
 	date: Date,
 	openingHour: number,

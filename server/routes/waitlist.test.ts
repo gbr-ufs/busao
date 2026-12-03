@@ -4,38 +4,33 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { renderTripsTable } from "../components/tables";
 import { set_useful_sqlite_pragmas } from "../db/pragmas";
-import { configuration } from "../db/schema";
+import { initializeDatabase } from "../db/schema";
 import { enUS } from "../i18n/enUS";
 import { handleTrips } from "./api/v1/trips";
 import { renderWaitlistPage } from "./waitlist";
 
 describe("/waitlist", () => {
-	let SQLITE: Database;
-	let DATABASE: BunSQLiteDatabase;
+	let DATABASE: Database;
 	const BEFORE_NINE_AM = new Date(2026, 6, 7, 8, 59);
 	const NINE_AM = new Date(2026, 6, 7, 9);
 
 	const OPENING_HOUR = 9;
 
-	beforeEach(async () => {
-		SQLITE = new Database(":memory:");
+	beforeEach(() => {
+		DATABASE = new Database(":memory:", { strict: true });
 
-		set_useful_sqlite_pragmas(SQLITE);
+		set_useful_sqlite_pragmas(DATABASE);
+		initializeDatabase(DATABASE);
 
-		DATABASE = drizzle(SQLITE);
-
-		migrate(DATABASE, { migrationsFolder: "drizzle" });
-		DATABASE.insert(configuration)
-			.values({ id: 1, oneWaySeats: 1, returnSeats: 1 })
-			.run();
+		DATABASE.query(
+			"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?);",
+		).run(1, 1);
 	});
 
-	afterEach(async () => {
-		SQLITE.close();
+	afterEach(() => {
+		DATABASE.close();
 	});
 
 	test("[renderWaitlistPage] Should display 'too early' message in case the user got to the page too early", async () => {

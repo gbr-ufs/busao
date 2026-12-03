@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { cancelTripByID } from "../../businessLogic/trips";
 import { isValidSession } from "../../db/auth";
 import {
@@ -29,7 +29,7 @@ import { renderUnauthorizedPage } from "../../views/status/unauthorized";
 export async function handleAdminCancel(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	id: string,
 ): Promise<Response> {
 	if (!isValidSession(request, database)) {
@@ -39,7 +39,7 @@ export async function handleAdminCancel(
 	// We only catch {@link DatabaseUpdateError} here because it's impossible
 	// for the ID to not be found.
 	try {
-		await cancelTripByID(database, id);
+		cancelTripByID(database, id);
 
 		return progressiveDelete(request, "/admin");
 	} catch (_DatabaseUpdateError) {

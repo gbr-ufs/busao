@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { and, eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { configuration, trips } from "../../db/schema";
+import type { Database } from "bun:sqlite";
+import type { Configuration, Trip } from "../../db/schema";
 import type { i18n, TripDirection, TripStatus } from "../../shared/types";
 import { dateYMDToString } from "../../shared/utils";
 import { renderAdminClearTripsForm, renderAdminSearchTripForm } from "../forms";
@@ -23,28 +22,22 @@ import { renderAdminTripsRows } from "./rows";
  */
 export function renderTripsTable(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	trip: TripDirection,
 	status: TripStatus,
 	swap: boolean = true,
 ): string {
 	const currentConfiguration = database
-		.select()
-		.from(configuration)
-		.where(eq(configuration.id, 1))
+		.query<Configuration, []>(
+			"SELECT id, one_way_seats AS oneWaySeats, return_seats AS returnSeats FROM configuration WHERE id = 1;",
+		)
 		.get();
 	const currentTrips = database
-		.select()
-		.from(trips)
-		.where(
-			and(
-				eq(trips.date, dateYMDToString(date)),
-				eq(trips.status, status),
-				eq(trips.trip, trip),
-			),
+		.query<Trip, [string, TripStatus, TripDirection]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = ? AND trip = ?;",
 		)
-		.all();
+		.all(dateYMDToString(date), status, trip);
 	const totalSeats =
 		trip === "oneWay"
 			? currentConfiguration?.oneWaySeats
@@ -86,7 +79,7 @@ ${names}
  */
 export function renderAdminTripsTable(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	route: string,
 	date: Date,
 	trip: TripDirection,
@@ -98,21 +91,15 @@ export function renderAdminTripsTable(
 	const form = renderAdminSearchTripForm(route, targetID, trip, status, search);
 	const clearAllForm = renderAdminClearTripsForm(i18n, targetID, trip);
 	const currentConfiguration = database
-		.select()
-		.from(configuration)
-		.where(eq(configuration.id, 1))
+		.query<Configuration, []>(
+			"SELECT id, one_way_seats AS oneWaySeats, return_seats AS returnSeats FROM configuration WHERE id = 1;",
+		)
 		.get();
 	const currentTrips = database
-		.select()
-		.from(trips)
-		.where(
-			and(
-				eq(trips.date, dateYMDToString(date)),
-				eq(trips.status, status),
-				eq(trips.trip, trip),
-			),
+		.query<Trip, [string, TripStatus, TripDirection]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = ? AND trip = ?;",
 		)
-		.all();
+		.all(dateYMDToString(date), status, trip);
 	const totalSeats =
 		trip === "oneWay"
 			? currentConfiguration?.oneWaySeats

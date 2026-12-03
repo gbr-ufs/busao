@@ -2,36 +2,39 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { randomUUIDv7 } from "bun";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Database } from "bun:sqlite";
+import { readFileSync } from "node:fs";
+import type { TripDirection, TripStatus } from "../shared/types";
 
-export const configuration = sqliteTable("configuration", {
-	id: integer("id").primaryKey(),
-	oneWaySeats: integer("one_way_seats").notNull(),
-	returnSeats: integer("return_seats").notNull(),
-});
+export type Configuration = {
+	id: number;
+	oneWaySeats: number;
+	returnSeats: number;
+};
 
-export const trips = sqliteTable("trips", {
-	id: text("id")
-		.primaryKey()
-		.unique()
-		.$defaultFn(() => randomUUIDv7()),
-	date: text("date").notNull(),
-	name: text("name").notNull(),
-	trip: text("trip", {
-		enum: ["oneWay", "return"],
-	}).notNull(),
-	tripToken: text("trip_token")
-		.notNull()
-		.$defaultFn(() => randomUUIDv7()),
-	status: text("status", { enum: ["cancelled", "confirmed", "waitlist"] })
-		.default("waitlist")
-		.notNull(),
-});
+export type Trip = {
+	id: string;
+	date: string;
+	name: string;
+	trip: TripDirection;
+	tripToken: string;
+	status: TripStatus;
+};
 
-export const sessions = sqliteTable("sessions", {
-	id: text("id")
-		.primaryKey()
-		.unique()
-		.$defaultFn(() => randomUUIDv7()),
-});
+export type Session = {
+	id: string;
+};
+
+const SCHEMA_SQL = readFileSync(
+	new URL("./schema.sql", import.meta.url),
+	"utf8",
+);
+
+/**
+ * Creates the database tables and indexes if they do not already exist.
+ *
+ * @param database - The project's database.
+ */
+export function initializeDatabase(database: Database): void {
+	database.run(SCHEMA_SQL);
+}

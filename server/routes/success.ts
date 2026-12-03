@@ -2,10 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { Database } from "bun:sqlite";
+import {
+	renderCancelledParagraph,
+	renderConfirmedParagraph,
+	renderWaitlistParagraph,
+} from "../components/paragraphs";
 import { renderTripsTable } from "../components/tables";
-import { trips } from "../db/schema";
+import type { Trip } from "../db/schema";
 import { geti18nString } from "../i18n";
 import { progressiveRespond } from "../responses/progressiveEnhancement";
 import type {
@@ -16,11 +20,6 @@ import type {
 } from "../shared/types";
 import { getNotFoundPageContent } from "../views/status/notFound";
 import { renderUnauthorizedPage } from "../views/status/unauthorized";
-import {
-	renderCancelledParagraph,
-	renderConfirmedParagraph,
-	renderWaitlistParagraph,
-} from "../components/paragraphs";
 
 /**
  * Builds the status message of a trip registration request.
@@ -135,16 +134,16 @@ export function getRoundTripMessage(
  */
 export function getSingleTripSuccessContent(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	tripToken: string,
 	trip: TripDirection,
 ): responseInformation {
 	const currentTrip = database
-		.select({ status: trips.status })
-		.from(trips)
-		.where(eq(trips.tripToken, tripToken))
-		.get();
+		.query<Pick<Trip, "status">, [string]>(
+			"SELECT status FROM trips WHERE trip_token = ?;",
+		)
+		.get(tripToken);
 
 	if (!currentTrip) {
 		return { body: getNotFoundPageContent(i18n), status: 404 };
@@ -186,16 +185,16 @@ export function getSingleTripSuccessContent(
  */
 export function getRoundTripSuccessContent(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	oneWayTripToken: string,
 	returnTripToken: string,
 ): responseInformation {
 	const oneWayTrip = database
-		.select({ status: trips.status })
-		.from(trips)
-		.where(eq(trips.tripToken, oneWayTripToken))
-		.get();
+		.query<Pick<Trip, "status">, [string]>(
+			"SELECT status FROM trips WHERE trip_token = ?;",
+		)
+		.get(oneWayTripToken);
 
 	if (!oneWayTrip) {
 		return { body: getNotFoundPageContent(i18n), status: 404 };
@@ -206,10 +205,10 @@ export function getRoundTripSuccessContent(
 			? renderTripsTable(i18n, database, date, "oneWay", "confirmed")
 			: "";
 	const returnTrip = database
-		.select({ status: trips.status })
-		.from(trips)
-		.where(eq(trips.tripToken, returnTripToken))
-		.get();
+		.query<Pick<Trip, "status">, [string]>(
+			"SELECT status FROM trips WHERE trip_token = ?;",
+		)
+		.get(returnTripToken);
 
 	if (!returnTrip) {
 		return { body: getNotFoundPageContent(i18n), status: 404 };
@@ -249,7 +248,7 @@ export function getRoundTripSuccessContent(
  */
 export function getSuccessContent(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	oneWayTripToken: string,
 	returnTripToken: string,
@@ -306,7 +305,7 @@ export function getSuccessContent(
 export function renderSuccessPage(
 	i18n: i18n,
 	request: Request,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 ): Response {
 	const { searchParams } = new URL(request.url);

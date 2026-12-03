@@ -2,10 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import { eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { sessions } from "./schema";
+import type { Session } from "./schema";
 
 /**
  * Determines if an authentication token is actually valid.
@@ -17,9 +16,11 @@ import { sessions } from "./schema";
  */
 export function isValidSession(
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 ): boolean {
 	const id = request.cookies.get("session") || "";
 
-	return !!database.select().from(sessions).where(eq(sessions.id, id)).get();
+	return !!database
+		.query<Session, [string]>("SELECT id FROM sessions WHERE id = ?;")
+		.get(id);
 }

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { Database } from "bun:sqlite";
 import { renderTripsTable } from "../components/tables";
 import { htmlResponse } from "../responses";
 import type { i18n } from "../shared/types";
@@ -32,7 +32,7 @@ import { renderTooEarlyPage } from "../views/status/unauthorized";
  */
 export function renderWaitlistPage(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	openingHour: number,
 ): Response {

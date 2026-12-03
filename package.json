@@ -10,8 +10,6 @@
 	},
 	"type": "module",
 	"dependencies": {
-		"drizzle-kit": "^0.31.10",
-		"drizzle-orm": "^0.45.2",
 		"htmx.org": "2.0.10"
 	}
 }

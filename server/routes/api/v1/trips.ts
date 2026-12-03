@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import { escapeHTML } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { addTrips } from "../../../businessLogic/trips";
 import { isFormEntryLong, renderTripsForm } from "../../../components/forms";
+import { renderErrorParagraph } from "../../../components/paragraphs";
 import { progressiveRespond } from "../../../responses/progressiveEnhancement";
 import type { i18n, TripDirection } from "../../../shared/types";
 import { dateYMDToString } from "../../../shared/utils";
-import { renderErrorParagraph } from "../../../components/paragraphs";
 
 const ROUTE = "/api/v1/trips";
 
@@ -29,13 +29,13 @@ const ROUTE = "/api/v1/trips";
 export async function handleSingleTrip(
 	i18n: i18n,
 	request: Request,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	name: string,
 	trip: TripDirection,
 ): Promise<Response> {
 	try {
-		const [addedTrip] = await addTrips(database, [
+		const [addedTrip] = addTrips(database, [
 			{ date: dateYMDToString(date), name: name, trip: trip },
 		]);
 
@@ -64,12 +64,12 @@ export async function handleSingleTrip(
 export async function handleRoundTrip(
 	i18n: i18n,
 	request: Request,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	name: string,
 ): Promise<Response> {
 	try {
-		const addedTrips = await addTrips(database, [
+		const addedTrips = addTrips(database, [
 			{ date: dateYMDToString(date), name: name, trip: "oneWay" },
 			{ date: dateYMDToString(date), name: name, trip: "return" },
 		]);
@@ -109,7 +109,7 @@ export async function handleRoundTrip(
 export async function handleTrips(
 	i18n: i18n,
 	request: Request,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	openingHour: number,
 ): Promise<Response> {

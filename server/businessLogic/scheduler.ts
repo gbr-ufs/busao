@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { Database } from "bun:sqlite";
 import { dateYMDToString } from "../shared/utils";
 import { clearTrips } from "./trips";
 
@@ -14,7 +14,7 @@ import { clearTrips } from "./trips";
  * @param openingHour - The hour the website actually becomes available.
  */
 export function scheduleDailyReset(
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	openingHour: number,
 ) {
@@ -35,7 +35,7 @@ export function scheduleDailyReset(
 
 	console.log(`busao: reset scheduled to ${dateYMDToString(target)}`);
 
-	setTimeout(async () => {
+	setTimeout(() => {
 		const timeoutDate = new Date();
 		const yesterday = new Date(
 			timeoutDate.getFullYear(),
@@ -46,19 +46,11 @@ export function scheduleDailyReset(
 
 		console.log(`busao: clearing trips from ${formattedDate}`);
 
-		const clearedOneWayTrips = await clearTrips(
-			database,
-			dateYMDToString(yesterday),
-			"oneWay",
-		);
+		const clearedOneWayTrips = clearTrips(database, formattedDate, "oneWay");
 
 		console.log(`busao: cleared ${clearedOneWayTrips.length} one-way trips`);
 
-		const clearedReturnTrips = await clearTrips(
-			database,
-			dateYMDToString(yesterday),
-			"return",
-		);
+		const clearedReturnTrips = clearTrips(database, formattedDate, "return");
 
 		console.log(`busao: cleared ${clearedReturnTrips.length} return trips`);
 

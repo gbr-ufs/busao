@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { updateSeatCount } from "../../businessLogic/trips";
 import { renderUpdateSeatCountForm } from "../../components/forms";
 import { renderAdminTripsTable } from "../../components/tables";
@@ -32,7 +32,7 @@ import { renderUnauthorizedPage } from "../../views/status/unauthorized";
 export async function handleAdminUpdateSeatCount(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	route: string,
 	maxSeats: number,
@@ -58,7 +58,7 @@ export async function handleAdminUpdateSeatCount(
 	}
 
 	try {
-		await updateSeatCount(database, trip, seatCount, dateYMDToString(date));
+		updateSeatCount(database, trip, seatCount, dateYMDToString(date));
 
 		const form = renderUpdateSeatCountForm(i18n, database, trip, maxSeats);
 		const oneWayTable = renderAdminTripsTable(

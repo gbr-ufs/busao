@@ -2,16 +2,20 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { and, count, desc, eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { configuration, trips } from "../db/schema";
+import type { Database } from "bun:sqlite";
+import { randomUUIDv7 } from "bun";
+import type { Configuration, Trip } from "../db/schema";
 import {
 	DatabaseSelectionError,
 	DatabaseUpdateError,
 	IDNotFoundError,
 	TripTokenNotFoundError,
 } from "../shared/errors";
-import type { PassengerInput, TripDirection } from "../shared/types";
+import type {
+	PassengerInput,
+	TripDirection,
+	TripStatus,
+} from "../shared/types";
 
 /**
  * Schedule trips based on provided information.
@@ -29,63 +33,63 @@ import type { PassengerInput, TripDirection } from "../shared/types";
  * @throws {@link "shared/errors".DatabaseSelectionError | DatabaseSelectionError}
  * Thrown in case the "configuration" table has no rows.
  */
-export async function addTrips(
-	database: BunSQLiteDatabase,
+export function addTrips(
+	database: Database,
 	passengerInputs: PassengerInput[],
-): Promise<(typeof trips.$inferSelect)[]> {
-	return database.transaction(
-		async (tx) => {
-			const resultList = [];
-			const currentConfiguration = tx
-				.select()
-				.from(configuration)
-				.where(eq(configuration.id, 1))
-				.get();
-
-			// Would happen in case the "configuration" table has no rows.
-			if (!currentConfiguration) {
-				throw new DatabaseSelectionError("configuration");
-			}
-
-			for (const input of passengerInputs) {
-				const maxSeats =
-					input.trip === "oneWay"
-						? currentConfiguration.oneWaySeats
-						: currentConfiguration.returnSeats;
-				const confirmed = tx
-					.select({ count: count() })
-					.from(trips)
-					.where(
-						and(
-							eq(trips.date, input.date),
-							eq(trips.status, "confirmed"),
-							eq(trips.trip, input.trip),
-						),
-					)
-					// Impossible to be undefined due to the call to count.
-					.get()!;
-
-				const status = confirmed.count >= maxSeats ? "waitlist" : "confirmed";
-
-				const [inserted] = await tx
-					.insert(trips)
-					.values({
-						name: input.name,
-						trip: input.trip,
-						date: input.date,
-						status: status,
-					})
-					.returning();
-
-				// Impossible to be undefined because SQLite would
-				// throw in a insertion failure.
-				resultList.push(inserted!);
-			}
-
-			return resultList;
-		},
-		{ behavior: "immediate" },
+): Trip[] {
+	const selectConfiguration = database.query<Configuration, []>(
+		"SELECT id, one_way_seats AS oneWaySeats, return_seats AS returnSeats FROM configuration WHERE id = 1;",
 	);
+	const countConfirmed = database.query<
+		{ count: number },
+		[string, TripDirection]
+	>(
+		"SELECT COUNT(*) AS count FROM trips WHERE date = ? AND status = 'confirmed' AND trip = ?;",
+	);
+	const insertTrip = database.query<
+		Trip,
+		[string, string, string, TripDirection, string, TripStatus]
+	>(
+		"INSERT INTO trips (id, date, name, trip, trip_token, status) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, date, name, trip, trip_token AS tripToken, status;",
+	);
+
+	const transaction = database.transaction(() => {
+		const resultList: Trip[] = [];
+		const currentConfiguration = selectConfiguration.get();
+
+		// Would happen in case the "configuration" table has no rows.
+		if (!currentConfiguration) {
+			throw new DatabaseSelectionError("configuration");
+		}
+
+		for (const input of passengerInputs) {
+			const maxSeats =
+				input.trip === "oneWay"
+					? currentConfiguration.oneWaySeats
+					: currentConfiguration.returnSeats;
+			// Impossible to be null due to the call to COUNT(*).
+			const confirmed = countConfirmed.get(input.date, input.trip)!;
+			const status: TripStatus =
+				confirmed.count >= maxSeats ? "waitlist" : "confirmed";
+
+			const inserted = insertTrip.get(
+				randomUUIDv7(),
+				input.date,
+				input.name,
+				input.trip,
+				randomUUIDv7(),
+				status,
+			);
+
+			// Impossible to be null because SQLite would
+			// throw on an insertion failure.
+			resultList.push(inserted!);
+		}
+
+		return resultList;
+	});
+
+	return transaction.immediate();
 }
 
 /**
@@ -104,62 +108,49 @@ export async function addTrips(
  * @throws {@link "shared/errors".DatabaseUpdateError | DatabaseUpdateError}
  * Thrown in case something went wrong while cancelling the trip.
  */
-export async function cancelTrip(
-	database: BunSQLiteDatabase,
-	token: string,
-): Promise<typeof trips.$inferSelect> {
-	return database.transaction(
-		async (tx) => {
-			const trip = tx
-				.select()
-				.from(trips)
-				.where(eq(trips.tripToken, token))
-				.get();
-
-			if (!trip) {
-				throw new TripTokenNotFoundError(token);
-			}
-
-			if (trip.status === "cancelled") {
-				return trip;
-			}
-
-			const [cancelledTrip] = await tx
-				.update(trips)
-				.set({ status: "cancelled" })
-				.where(eq(trips.id, trip.id))
-				.returning();
-
-			if (!cancelledTrip) {
-				throw new DatabaseUpdateError("trips");
-			}
-
-			if (trip.status === "confirmed") {
-				const oldestOnWishlist = tx
-					.select()
-					.from(trips)
-					.where(
-						and(
-							eq(trips.date, trip.date),
-							eq(trips.status, "waitlist"),
-							eq(trips.trip, trip.trip),
-						),
-					)
-					.orderBy(trips.id, trips.name)
-					.get();
-
-				if (oldestOnWishlist) {
-					tx.update(trips)
-						.set({ status: "confirmed" })
-						.where(eq(trips.id, oldestOnWishlist.id))
-						.run();
-				}
-			}
-
-			return cancelledTrip;
-		},
-		{ behavior: "immediate" },
+export function cancelTrip(database: Database, token: string): Trip {
+	const selectTripByToken = database.query<Trip, [string]>(
+		"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE trip_token = ?;",
 	);
+	const cancelTripByIdQuery = database.query<Trip, [string]>(
+		"UPDATE trips SET status = 'cancelled' WHERE id = ? RETURNING id, date, name, trip, trip_token AS tripToken, status;",
+	);
+	const selectOldestWaitlist = database.query<Trip, [string, TripDirection]>(
+		"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = 'waitlist' AND trip = ? ORDER BY id, name LIMIT 1;",
+	);
+	const confirmTripById = database.query<null, [string]>(
+		"UPDATE trips SET status = 'confirmed' WHERE id = ?;",
+	);
+
+	const transaction = database.transaction(() => {
+		const trip = selectTripByToken.get(token);
+
+		if (!trip) {
+			throw new TripTokenNotFoundError(token);
+		}
+
+		if (trip.status === "cancelled") {
+			return trip;
+		}
+
+		const cancelledTrip = cancelTripByIdQuery.get(trip.id);
+
+		if (!cancelledTrip) {
+			throw new DatabaseUpdateError("trips");
+		}
+
+		if (trip.status === "confirmed") {
+			const oldestOnWaitlist = selectOldestWaitlist.get(trip.date, trip.trip);
+
+			if (oldestOnWaitlist) {
+				confirmTripById.run(oldestOnWaitlist.id);
+			}
+		}
+
+		return cancelledTrip;
+	});
+
+	return transaction.immediate();
 }
 
 /**
@@ -170,19 +161,16 @@ export async function cancelTrip(
  * @param trip - The direction of the trips.
  * @returns The trips as updated in the database.
  */
-export async function clearTrips(
-	database: BunSQLiteDatabase,
+export function clearTrips(
+	database: Database,
 	date: string,
 	trip: TripDirection,
-): Promise<(typeof trips.$inferSelect)[]> {
-	const clearedTrips = database
-		.update(trips)
-		.set({ status: "cancelled" })
-		.where(and(eq(trips.date, date), eq(trips.trip, trip)))
-		.returning()
-		.all();
-
-	return clearedTrips;
+): Trip[] {
+	return database
+		.query<Trip, [string, TripDirection]>(
+			"UPDATE trips SET status = 'cancelled' WHERE date = ? AND trip = ? RETURNING id, date, name, trip, trip_token AS tripToken, status;",
+		)
+		.all(date, trip);
 }
 
 /**
@@ -198,58 +186,49 @@ export async function clearTrips(
  * @param id - The ID of the trip.
  * @returns The trip as updated in the database.
  */
-export async function cancelTripByID(
-	database: BunSQLiteDatabase,
-	id: string,
-): Promise<typeof trips.$inferSelect> {
-	return database.transaction(
-		async (tx) => {
-			const trip = tx.select().from(trips).where(eq(trips.id, id)).get();
-
-			if (!trip) {
-				throw new IDNotFoundError(id);
-			}
-
-			if (trip.status === "cancelled") {
-				return trip;
-			}
-
-			const [result] = await tx
-				.update(trips)
-				.set({ status: "cancelled" })
-				.where(eq(trips.id, trip.id))
-				.returning();
-
-			if (!result) {
-				throw new DatabaseUpdateError("trips");
-			}
-
-			if (trip.status === "confirmed") {
-				const oldestOnWishlist = tx
-					.select()
-					.from(trips)
-					.where(
-						and(
-							eq(trips.date, trip.date),
-							eq(trips.status, "waitlist"),
-							eq(trips.trip, trip.trip),
-						),
-					)
-					.orderBy(trips.id, trips.name)
-					.get();
-
-				if (oldestOnWishlist) {
-					tx.update(trips)
-						.set({ status: "confirmed" })
-						.where(eq(trips.id, oldestOnWishlist.id))
-						.run();
-				}
-			}
-
-			return result;
-		},
-		{ behavior: "immediate" },
+export function cancelTripByID(database: Database, id: string): Trip {
+	const selectTripById = database.query<Trip, [string]>(
+		"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
 	);
+	const cancelTripByIdQuery = database.query<Trip, [string]>(
+		"UPDATE trips SET status = 'cancelled' WHERE id = ? RETURNING id, date, name, trip, trip_token AS tripToken, status;",
+	);
+	const selectOldestWaitlist = database.query<Trip, [string, TripDirection]>(
+		"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = 'waitlist' AND trip = ? ORDER BY id, name LIMIT 1;",
+	);
+	const confirmTripById = database.query<null, [string]>(
+		"UPDATE trips SET status = 'confirmed' WHERE id = ?;",
+	);
+
+	const transaction = database.transaction(() => {
+		const trip = selectTripById.get(id);
+
+		if (!trip) {
+			throw new IDNotFoundError(id);
+		}
+
+		if (trip.status === "cancelled") {
+			return trip;
+		}
+
+		const result = cancelTripByIdQuery.get(trip.id);
+
+		if (!result) {
+			throw new DatabaseUpdateError("trips");
+		}
+
+		if (trip.status === "confirmed") {
+			const oldestOnWaitlist = selectOldestWaitlist.get(trip.date, trip.trip);
+
+			if (oldestOnWaitlist) {
+				confirmTripById.run(oldestOnWaitlist.id);
+			}
+		}
+
+		return result;
+	});
+
+	return transaction.immediate();
 }
 
 /**
@@ -273,74 +252,54 @@ export async function cancelTripByID(
  * @throws {@link "shared/errors".DatabaseSelectionError | DatabaseSelectionError}
  * Thrown in case the "configuration" table has no rows.
  */
-export async function updateSeatCount(
-	database: BunSQLiteDatabase,
+export function updateSeatCount(
+	database: Database,
 	trip: TripDirection,
 	newTotalSeats: number,
 	date: string,
-): Promise<typeof configuration.$inferSelect> {
-	return database.transaction(
-		async (tx) => {
-			const currentConfiguration = tx
-				.select()
-				.from(configuration)
-				.where(eq(configuration.id, 1))
-				.get();
-
-			// Would happen in case the "configuration" table has no rows.
-			if (!currentConfiguration) {
-				throw new DatabaseSelectionError("configuration");
-			}
-
-			const totalSeats =
-				trip === "oneWay"
-					? currentConfiguration.oneWaySeats
-					: currentConfiguration.returnSeats;
-
-			const diff = newTotalSeats - totalSeats;
-
-			if (newTotalSeats > totalSeats) {
-				tx.update(trips)
-					.set({ status: "confirmed" })
-					.where(
-						and(
-							eq(trips.date, date),
-							eq(trips.status, "waitlist"),
-							eq(trips.trip, trip),
-						),
-					)
-					.orderBy(trips.id, trips.name)
-					.limit(diff)
-					.run();
-			}
-
-			if (newTotalSeats < totalSeats) {
-				tx.update(trips)
-					.set({ status: "waitlist" })
-					.where(
-						and(
-							eq(trips.date, date),
-							eq(trips.status, "confirmed"),
-							eq(trips.trip, trip),
-						),
-					)
-					.orderBy(desc(trips.id), desc(trips.name))
-					.limit(Math.abs(diff))
-					.run();
-			}
-
-			const setValue =
-				trip === "oneWay"
-					? { oneWaySeats: newTotalSeats }
-					: { returnSeats: newTotalSeats };
-			const [updatedConfiguration] = await tx
-				.update(configuration)
-				.set(setValue)
-				.where(eq(configuration.id, 1))
-				.returning();
-
-			return updatedConfiguration!;
-		},
-		{ behavior: "immediate" },
+): Configuration {
+	const selectConfiguration = database.query<Configuration, []>(
+		"SELECT id, one_way_seats AS oneWaySeats, return_seats AS returnSeats FROM configuration WHERE id = 1;",
 	);
+	const promoteWaitlist = database.query<null, [string, TripDirection, number]>(
+		"UPDATE trips SET status = 'confirmed' WHERE id IN (SELECT id FROM trips WHERE date = ? AND status = 'waitlist' AND trip = ? ORDER BY id ASC, name ASC LIMIT ?);",
+	);
+	const demoteConfirmed = database.query<null, [string, TripDirection, number]>(
+		"UPDATE trips SET status = 'waitlist' WHERE id IN (SELECT id FROM trips WHERE date = ? AND status = 'confirmed' AND trip = ? ORDER BY id DESC, name DESC LIMIT ?);",
+	);
+	const updateConfiguration = database.query<Configuration, [number]>(
+		trip === "oneWay"
+			? "UPDATE configuration SET one_way_seats = ? WHERE id = 1 RETURNING id, one_way_seats AS oneWaySeats, return_seats AS returnSeats;"
+			: "UPDATE configuration SET return_seats = ? WHERE id = 1 RETURNING id, one_way_seats AS oneWaySeats, return_seats AS returnSeats;",
+	);
+
+	const transaction = database.transaction(() => {
+		const currentConfiguration = selectConfiguration.get();
+
+		// Would happen in case the "configuration" table has no rows.
+		if (!currentConfiguration) {
+			throw new DatabaseSelectionError("configuration");
+		}
+
+		const totalSeats =
+			trip === "oneWay"
+				? currentConfiguration.oneWaySeats
+				: currentConfiguration.returnSeats;
+
+		const diff = newTotalSeats - totalSeats;
+
+		if (newTotalSeats > totalSeats) {
+			promoteWaitlist.run(date, trip, diff);
+		}
+
+		if (newTotalSeats < totalSeats) {
+			demoteConfirmed.run(date, trip, Math.abs(diff));
+		}
+
+		const updatedConfiguration = updateConfiguration.get(newTotalSeats);
+
+		return updatedConfiguration!;
+	});
+
+	return transaction.immediate();
 }

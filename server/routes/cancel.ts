@@ -2,11 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { Database } from "bun:sqlite";
 import { cancelTrip } from "../businessLogic/trips";
 import { renderCancellationForm } from "../components/forms";
-import { trips } from "../db/schema";
+import type { Trip } from "../db/schema";
 import { htmlResponse } from "../responses";
 import { progressiveRespond } from "../responses/progressiveEnhancement";
 import { TripTokenNotFoundError } from "../shared/errors";
@@ -26,14 +25,14 @@ import { baseLayout } from "../views/layout";
  */
 export function renderCancelPage(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	tripToken: string,
 ): Response {
-	const [targetTrip] = database
-		.select()
-		.from(trips)
-		.where(eq(trips.tripToken, tripToken))
-		.all();
+	const targetTrip = database
+		.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE trip_token = ?;",
+		)
+		.get(tripToken);
 
 	if (targetTrip?.status === "cancelled") {
 		const body = baseLayout(i18n, `<p>${i18n.cancel.alreadyCancelled}</p>`);
@@ -61,11 +60,11 @@ export function renderCancelPage(
 export async function handleCancel(
 	i18n: i18n,
 	request: Request,
-	database: BunSQLiteDatabase,
+	database: Database,
 	tripToken: string,
 ): Promise<Response> {
 	try {
-		const cancelledTrip = await cancelTrip(database, tripToken);
+		const cancelledTrip = cancelTrip(database, tripToken);
 
 		return Response.redirect(`/success?${cancelledTrip?.trip}=${tripToken}`);
 	} catch (error: unknown) {

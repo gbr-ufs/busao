@@ -1,10 +1,9 @@
-// SPX-FileCopyrightText: 2026 Gabriel Santos de Souza <gabriel.santosdesouza@dcomp.ufs.br>
+// SPDX-FileCopyrightText: 2026 Gabriel Santos de Souza <gabriel.santosdesouza@dcomp.ufs.br>
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { and, eq, like } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { trips } from "../../db/schema";
+import type { Database } from "bun:sqlite";
+import type { Trip } from "../../db/schema";
 import type { i18n, TripDirection, TripStatus } from "../../shared/types";
 import { dateYMDToString } from "../../shared/utils";
 import { renderAdminCancelTripForm } from "../forms";
@@ -27,24 +26,24 @@ import { renderAdminCancelTripForm } from "../forms";
  */
 export function renderAdminTripsRows(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	trip: TripDirection,
 	status: TripStatus,
 	search: string,
 ): string {
-	const currentTrips = database
-		.select()
-		.from(trips)
-		.where(
-			and(
-				eq(trips.date, dateYMDToString(date)),
-				eq(trips.status, status),
-				eq(trips.trip, trip),
-				search ? like(trips.name, `%${search}%`) : undefined,
-			),
-		)
-		.all();
+	const formattedDate = dateYMDToString(date);
+	const currentTrips = search
+		? database
+				.query<Trip, [string, TripStatus, TripDirection, string]>(
+					"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = ? AND trip = ? AND name LIKE ?;",
+				)
+				.all(formattedDate, status, trip, `%${search}%`)
+		: database
+				.query<Trip, [string, TripStatus, TripDirection]>(
+					"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE date = ? AND status = ? AND trip = ?;",
+				)
+				.all(formattedDate, status, trip);
 	const rows = currentTrips
 		.map(
 			(trip) => `<tr>

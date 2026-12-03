@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import {
 	renderAdminForm,
 	renderUpdateSeatCountForm,
@@ -33,7 +33,7 @@ import { getUnauthorizedPageContent } from "../../views/status/unauthorized";
 export function renderAdminPage(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	maxSeats: number,
 	route: string,
 	date: Date,
@@ -69,7 +69,7 @@ export function renderAdminPage(
 export function getAdminPageContent(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	maxSeats: number,
 	route: string,
 	date: Date,
@@ -143,7 +143,7 @@ ${updateReturnSeatCountForm}
 export function renderAdminPageContent(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	maxSeats: number,
 	searchRoute: string,
 	date: Date,

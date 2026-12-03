@@ -4,10 +4,8 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { set_useful_sqlite_pragmas } from "../db/pragmas";
-import { configuration } from "../db/schema";
+import { initializeDatabase } from "../db/schema";
 import { enUS } from "../i18n/enUS";
 import {
 	renderAdminCancelTripForm,
@@ -19,24 +17,21 @@ import {
 } from "./forms";
 
 describe("Form Components", () => {
-	let SQLITE: Database;
-	let DATABASE: BunSQLiteDatabase;
+	let DATABASE: Database;
 
-	beforeEach(async () => {
-		SQLITE = new Database(":memory:");
+	beforeEach(() => {
+		DATABASE = new Database(":memory:", { strict: true });
 
-		set_useful_sqlite_pragmas(SQLITE);
+		set_useful_sqlite_pragmas(DATABASE);
+		initializeDatabase(DATABASE);
 
-		DATABASE = drizzle(SQLITE);
-
-		migrate(DATABASE, { migrationsFolder: "drizzle" });
-		DATABASE.insert(configuration)
-			.values({ id: 1, oneWaySeats: 1, returnSeats: 1 })
-			.run();
+		DATABASE.query(
+			"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?);",
+		).run(1, 1);
 	});
 
-	afterEach(async () => {
-		SQLITE.close();
+	afterEach(() => {
+		DATABASE.close();
 	});
 
 	test("[renderTripsForm] Should render the form for adding a trip", async () => {

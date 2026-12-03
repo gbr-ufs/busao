@@ -4,41 +4,35 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { set_useful_sqlite_pragmas } from "../../../db/pragmas";
-import { configuration } from "../../../db/schema";
+import { initializeDatabase } from "../../../db/schema";
 import { enUS } from "../../../i18n/enUS";
 import { handleRoundTrip, handleSingleTrip, handleTrips } from "./trips";
 
 describe("/api/v1/trips", () => {
-	let SQLITE: Database;
-	let DATABASE: BunSQLiteDatabase;
+	let DATABASE: Database;
 	const TRIPS_ROUTE = "/api/v1/trips";
 	const BEFORE_NINE_AM = new Date(2026, 6, 7, 8, 59);
 	const NINE_AM = new Date(2026, 6, 7, 9);
 	const OPENING_HOUR = 9;
 
-	beforeEach(async () => {
-		SQLITE = new Database(":memory:");
+	beforeEach(() => {
+		DATABASE = new Database(":memory:", { strict: true });
 
-		set_useful_sqlite_pragmas(SQLITE);
+		set_useful_sqlite_pragmas(DATABASE);
+		initializeDatabase(DATABASE);
 
-		DATABASE = drizzle(SQLITE);
-
-		migrate(DATABASE, { migrationsFolder: "drizzle" });
-		DATABASE.insert(configuration)
-			.values({ id: 1, oneWaySeats: 2, returnSeats: 2 })
-			.run();
+		DATABASE.query(
+			"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?);",
+		).run(2, 2);
 	});
 
-	afterEach(async () => {
-		SQLITE.close();
+	afterEach(() => {
+		DATABASE.close();
 	});
 
 	test("[handleSingleTrip] Should return an error message in case of an addition error", async () => {
-		DATABASE.delete(configuration).where(eq(configuration.id, 1)).run();
+		DATABASE.query("DELETE FROM configuration WHERE id = 1;").run();
 
 		const formData = new FormData();
 
@@ -64,7 +58,7 @@ describe("/api/v1/trips", () => {
 	});
 
 	test("[handleRoundTrip] Should return an error message in case of an addition error", async () => {
-		DATABASE.delete(configuration).where(eq(configuration.id, 1)).run();
+		DATABASE.query("DELETE FROM configuration WHERE id = 1;").run();
 
 		const formData = new FormData();
 

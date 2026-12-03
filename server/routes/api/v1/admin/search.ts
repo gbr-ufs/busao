@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { renderAdminTripsRows } from "../../../../components/tables/rows";
 import { isValidSession } from "../../../../db/auth";
 import { progressiveRedirect } from "../../../../responses/progressiveEnhancement";
@@ -28,7 +28,7 @@ import { renderUnauthorizedPage } from "../../../../views/status/unauthorized";
 export async function handleAdminSearch(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 ): Promise<Response> {
 	if (!isValidSession(request, database)) {

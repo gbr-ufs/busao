@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { Database } from "bun:sqlite";
 import type { BunRequest } from "bun";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { clearTrips } from "../../businessLogic/trips";
 import { isValidSession } from "../../db/auth";
 import { progressiveDelete } from "../../responses/progressiveEnhancement";
@@ -26,7 +26,7 @@ import { renderUnauthorizedPage } from "../../views/status/unauthorized";
 export async function handleAdminClear(
 	i18n: i18n,
 	request: BunRequest,
-	database: BunSQLiteDatabase,
+	database: Database,
 	date: Date,
 	trip: TripDirection,
 ): Promise<Response> {
@@ -34,7 +34,7 @@ export async function handleAdminClear(
 		return renderUnauthorizedPage(i18n);
 	}
 
-	await clearTrips(database, dateYMDToString(date), trip);
+	clearTrips(database, dateYMDToString(date), trip);
 
 	return progressiveDelete(request, "/admin");
 }

@@ -4,11 +4,8 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { set_useful_sqlite_pragmas } from "../db/pragmas";
-import { configuration, trips } from "../db/schema";
+import { initializeDatabase, type Trip } from "../db/schema";
 import {
 	DatabaseSelectionError,
 	DatabaseUpdateError,
@@ -25,31 +22,28 @@ import {
 } from "./trips";
 
 describe("Trips Management", () => {
-	let SQLITE: Database;
-	let DATABASE: BunSQLiteDatabase;
+	let DATABASE: Database;
 	const TODAY = dateYMDToString(new Date());
 
-	beforeEach(async () => {
-		SQLITE = new Database(":memory:");
+	beforeEach(() => {
+		DATABASE = new Database(":memory:", { strict: true });
 
-		set_useful_sqlite_pragmas(SQLITE);
+		set_useful_sqlite_pragmas(DATABASE);
+		initializeDatabase(DATABASE);
 
-		DATABASE = drizzle(SQLITE);
-
-		migrate(DATABASE, { migrationsFolder: "drizzle" });
-		DATABASE.insert(configuration)
-			.values({ id: 1, oneWaySeats: 2, returnSeats: 2 })
-			.run();
+		DATABASE.query(
+			"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?);",
+		).run(2, 2);
 	});
 
-	afterEach(async () => {
-		SQLITE.close();
+	afterEach(() => {
+		DATABASE.close();
 	});
 
-	test("[addTrips] Should throw an error due to 'configuration' being somehow 'undefined'", async () => {
-		DATABASE.delete(configuration).where(eq(configuration.id, 1)).run();
+	test("[addTrips] Should throw an error due to 'configuration' being somehow 'undefined'", () => {
+		DATABASE.query("DELETE FROM configuration WHERE id = 1;").run();
 
-		expect(
+		expect(() =>
 			addTrips(DATABASE, [
 				{
 					date: TODAY,
@@ -57,11 +51,11 @@ describe("Trips Management", () => {
 					trip: "oneWay",
 				},
 			]),
-		).rejects.toThrow(DatabaseSelectionError);
+		).toThrow(DatabaseSelectionError);
 	});
 
-	test("[addTrips] Should add 2 trips as 'confirmed' and 1 as 'waitlist'", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[addTrips] Should add 2 trips as 'confirmed' and 1 as 'waitlist'", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -71,7 +65,7 @@ describe("Trips Management", () => {
 
 		expect(ana?.status).toBe("confirmed");
 
-		const [bia] = await addTrips(DATABASE, [
+		const [bia] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
@@ -81,7 +75,7 @@ describe("Trips Management", () => {
 
 		expect(bia?.status).toBe("confirmed");
 
-		const [carla] = await addTrips(DATABASE, [
+		const [carla] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Carla",
@@ -92,8 +86,8 @@ describe("Trips Management", () => {
 		expect(carla?.status).toBe("waitlist");
 	});
 
-	test("[addTrips] Should add a roundtrip", async () => {
-		const ana = await addTrips(DATABASE, [
+	test("[addTrips] Should add a roundtrip", () => {
+		const ana = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -112,8 +106,8 @@ describe("Trips Management", () => {
 		expect(ana[1]?.status).toBe("confirmed");
 	});
 
-	test("[cancelTrip] Should throw an error in case cancelling somehow returns 'undefined'", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTrip] Should throw an error in case cancelling somehow returns 'undefined'", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				name: "Ana",
 				trip: "oneWay",
@@ -129,19 +123,19 @@ describe("Trips Management", () => {
 			"CREATE TRIGGER trips_ignore_cancel_update BEFORE UPDATE OF status ON trips WHEN NEW.status = 'cancelled' BEGIN SELECT RAISE(IGNORE); END;",
 		);
 
-		expect(cancelTrip(DATABASE, ana.tripToken)).rejects.toThrow(
+		expect(() => cancelTrip(DATABASE, ana.tripToken)).toThrow(
 			DatabaseUpdateError,
 		);
 	});
 
-	test("[cancelTrip] Should throw an error due to an invalid trip token", async () => {
-		expect(
+	test("[cancelTrip] Should throw an error due to an invalid trip token", () => {
+		expect(() =>
 			cancelTrip(DATABASE, "f6821db7-51f0-4515-b2d6-f7a24f89eea5"),
-		).rejects.toThrow(TripTokenNotFoundError);
+		).toThrow(TripTokenNotFoundError);
 	});
 
-	test("[cancelTrip] Should do nothing in case the trip is already cancelled", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTrip] Should do nothing in case the trip is already cancelled", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -153,15 +147,15 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		const cancelledOnceAna = await cancelTrip(DATABASE, ana.tripToken);
-		const cancelledTwiceAna = await cancelTrip(DATABASE, ana.tripToken);
+		const cancelledOnceAna = cancelTrip(DATABASE, ana.tripToken);
+		const cancelledTwiceAna = cancelTrip(DATABASE, ana.tripToken);
 
 		expect(cancelledOnceAna?.status).toBe("cancelled");
 		expect(cancelledTwiceAna?.status).toBe("cancelled");
 	});
 
-	test("[cancelTrip] Should cancel and promote the oldest one on the waitlist", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTrip] Should cancel and promote the oldest one on the waitlist", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -173,7 +167,7 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
@@ -181,7 +175,7 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const [carla] = await addTrips(DATABASE, [
+		const [carla] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Carla",
@@ -193,34 +187,33 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		const updatedAna = await cancelTrip(DATABASE, ana.tripToken);
+		const updatedAna = cancelTrip(DATABASE, ana.tripToken);
 
-		const updatedCarla = DATABASE.select()
-			.from(trips)
-			.where(eq(trips.id, carla.id))
-			.get();
+		const updatedCarla = DATABASE.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
+		).get(carla.id);
 
 		expect(carla.status).toBe("waitlist");
 		expect(updatedAna?.status).toBe("cancelled");
 		expect(updatedCarla?.status).toBe("confirmed");
 	});
 
-	test("[clearTrips] Should cancel all one-way trips", async () => {
-		await addTrips(DATABASE, [
+	test("[clearTrips] Should cancel all one-way trips", () => {
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
 				trip: "oneWay",
 			},
 		]);
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
 				trip: "oneWay",
 			},
 		]);
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Carla",
@@ -228,7 +221,7 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const [dani] = await addTrips(DATABASE, [
+		const [dani] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Daniele",
@@ -240,7 +233,7 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		const clearedTrips = await clearTrips(DATABASE, TODAY, "oneWay");
+		const clearedTrips = clearTrips(DATABASE, TODAY, "oneWay");
 
 		expect(clearedTrips).toHaveLength(3);
 
@@ -248,16 +241,15 @@ describe("Trips Management", () => {
 			expect(clearedTrip.status).toBe("cancelled");
 		}
 
-		const updatedDani = DATABASE.select()
-			.from(trips)
-			.where(eq(trips.id, dani.id))
-			.get();
+		const updatedDani = DATABASE.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
+		).get(dani.id);
 
 		expect(updatedDani?.status).toBe("confirmed");
 	});
 
-	test("[cancelTripByID] Should throw an error in case cancelling somehow returns 'undefined'", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTripByID] Should throw an error in case cancelling somehow returns 'undefined'", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -273,19 +265,17 @@ describe("Trips Management", () => {
 			"CREATE TRIGGER trips_ignore_cancel_update BEFORE UPDATE OF status ON trips WHEN NEW.status = 'cancelled' BEGIN SELECT RAISE(IGNORE); END;",
 		);
 
-		expect(cancelTripByID(DATABASE, ana.id)).rejects.toThrow(
-			DatabaseUpdateError,
-		);
+		expect(() => cancelTripByID(DATABASE, ana.id)).toThrow(DatabaseUpdateError);
 	});
 
-	test("[cancelTripByID] Should throw an error due to an invalid ID", async () => {
-		expect(
+	test("[cancelTripByID] Should throw an error due to an invalid ID", () => {
+		expect(() =>
 			cancelTripByID(DATABASE, "f6821db7-51f0-4515-b2d6-f7a24f89eea5"),
-		).rejects.toThrow(IDNotFoundError);
+		).toThrow(IDNotFoundError);
 	});
 
-	test("[cancelTripByID] Should do nothing in case the trip is already cancelled", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTripByID] Should do nothing in case the trip is already cancelled", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -297,15 +287,15 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		await cancelTripByID(DATABASE, ana.id);
+		cancelTripByID(DATABASE, ana.id);
 
-		const cancelledTwiceAna = await cancelTripByID(DATABASE, ana.id);
+		const cancelledTwiceAna = cancelTripByID(DATABASE, ana.id);
 
 		expect(cancelledTwiceAna.status).toBe("cancelled");
 	});
 
-	test("[cancelTripByID] Should cancel and promote the oldest one on the waitlist", async () => {
-		const [ana] = await addTrips(DATABASE, [
+	test("[cancelTripByID] Should cancel and promote the oldest one on the waitlist", () => {
+		const [ana] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -317,7 +307,7 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
@@ -325,7 +315,7 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const [carla] = await addTrips(DATABASE, [
+		const [carla] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Carla",
@@ -337,34 +327,33 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		const updatedAna = await cancelTripByID(DATABASE, ana.id);
+		const updatedAna = cancelTripByID(DATABASE, ana.id);
 
-		const updatedCarla = DATABASE.select()
-			.from(trips)
-			.where(eq(trips.id, carla.id))
-			.get();
+		const updatedCarla = DATABASE.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
+		).get(carla.id);
 
 		expect(updatedAna.status).toBe("cancelled");
 		expect(updatedCarla?.status).toBe("confirmed");
 	});
 
-	test("[updateSeatCount] Should throw an error due to 'configuration' being somehow 'undefined'", async () => {
-		DATABASE.delete(configuration).where(eq(configuration.id, 1)).run();
+	test("[updateSeatCount] Should throw an error due to 'configuration' being somehow 'undefined'", () => {
+		DATABASE.query("DELETE FROM configuration WHERE id = 1;").run();
 
-		expect(updateSeatCount(DATABASE, "oneWay", 1, TODAY)).rejects.toThrow(
+		expect(() => updateSeatCount(DATABASE, "oneWay", 1, TODAY)).toThrow(
 			DatabaseSelectionError,
 		);
 	});
 
-	test("[updateSeatCount] Should increase the number of seats and promote trips from the waitlist", async () => {
-		await addTrips(DATABASE, [
+	test("[updateSeatCount] Should increase the number of seats and promote trips from the waitlist", () => {
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
 				trip: "oneWay",
 			},
 		]);
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
@@ -372,7 +361,7 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const [carla] = await addTrips(DATABASE, [
+		const [carla] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Carla",
@@ -384,7 +373,7 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		await addTrips(DATABASE, [
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Daniele",
@@ -392,24 +381,18 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const updatedConfiguration = await updateSeatCount(
-			DATABASE,
-			"oneWay",
-			3,
-			TODAY,
-		);
+		const updatedConfiguration = updateSeatCount(DATABASE, "oneWay", 3, TODAY);
 
-		const updatedCarla = DATABASE.select()
-			.from(trips)
-			.where(eq(trips.id, carla.id))
-			.get();
+		const updatedCarla = DATABASE.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
+		).get(carla.id);
 
 		expect(updatedConfiguration.oneWaySeats).toBe(3);
 		expect(updatedCarla?.status).toBe("confirmed");
 	});
 
-	test("[updateSeatCount] Should decrease the number of seats and demote the most recent trip", async () => {
-		await addTrips(DATABASE, [
+	test("[updateSeatCount] Should decrease the number of seats and demote the most recent trip", () => {
+		addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Ana",
@@ -417,7 +400,7 @@ describe("Trips Management", () => {
 			},
 		]);
 
-		const [bia] = await addTrips(DATABASE, [
+		const [bia] = addTrips(DATABASE, [
 			{
 				date: TODAY,
 				name: "Bia",
@@ -429,17 +412,11 @@ describe("Trips Management", () => {
 			throw new DatabaseUpdateError("trips");
 		}
 
-		const updatedConfiguration = await updateSeatCount(
-			DATABASE,
-			"oneWay",
-			1,
-			TODAY,
-		);
+		const updatedConfiguration = updateSeatCount(DATABASE, "oneWay", 1, TODAY);
 
-		const updatedBia = DATABASE.select()
-			.from(trips)
-			.where(eq(trips.id, bia.id))
-			.get();
+		const updatedBia = DATABASE.query<Trip, [string]>(
+			"SELECT id, date, name, trip, trip_token AS tripToken, status FROM trips WHERE id = ?;",
+		).get(bia.id);
 
 		expect(updatedConfiguration.oneWaySeats).toBe(1);
 		expect(updatedBia?.status).toBe("waitlist");

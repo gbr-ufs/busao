@@ -2,13 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { eq } from "drizzle-orm";
-import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
-import { configuration } from "../db/schema";
+import type { Database } from "bun:sqlite";
+import type { Configuration } from "../db/schema";
 import { geti18nString } from "../i18n";
 import type { i18n, TripDirection, TripStatus } from "../shared/types";
-import { renderErrorParagraph } from "./paragraphs";
 import { renderAdminCancelTripButton } from "./buttons";
+import { renderErrorParagraph } from "./paragraphs";
 
 /**
  * Renders the form used for registering trips.
@@ -29,7 +28,7 @@ export function renderTripsForm(
 	errorMessage: string = "",
 ): string {
 	return `<form action="${route}" hx-post="${route}" hx-swap="outerHTML" method="POST">
-  ${!!errorMessage ? renderErrorParagraph(errorMessage) : ""}
+  ${errorMessage ? renderErrorParagraph(errorMessage) : ""}
   <fieldset>
     <legend>${i18n.form.personalInformation}</legend>
     <label for="name">${i18n.name}</label>
@@ -57,7 +56,7 @@ export function renderTripsForm(
  */
 export function renderAdminForm(i18n: i18n, errorMessage: string = ""): string {
 	return `<form action="/login" hx-post="/login" hx-swap="outerHTML" method="POST">
-  ${!!errorMessage ? renderErrorParagraph(errorMessage) : ""}
+  ${errorMessage ? renderErrorParagraph(errorMessage) : ""}
   <fieldset>
     <label>${i18n.admin.password}</label>
     <input id="adminPassword" type="password" maxlength="64" name="adminPassword" required>
@@ -127,15 +126,15 @@ export function isFormEntryLong(
  */
 export function renderUpdateSeatCountForm(
 	i18n: i18n,
-	database: BunSQLiteDatabase,
+	database: Database,
 	trip: TripDirection,
 	maxSeats: number,
 	errorMessage: string = "",
 ): string {
 	const currentConfiguration = database
-		.select()
-		.from(configuration)
-		.where(eq(configuration.id, 1))
+		.query<Configuration, []>(
+			"SELECT id, one_way_seats AS oneWaySeats, return_seats AS returnSeats FROM configuration WHERE id = 1;",
+		)
 		.get();
 	const tripLegend = trip === "oneWay" ? i18n.trip.oneWay : i18n.trip.return;
 	const totalSeats =
@@ -144,7 +143,7 @@ export function renderUpdateSeatCountForm(
 			: currentConfiguration?.returnSeats;
 
 	return `<form action="/admin/updateSeatCount" hx-post="/admin/updateSeatCount" method="POST">
-  ${!!errorMessage ? renderErrorParagraph(errorMessage) : ""}
+  ${errorMessage ? renderErrorParagraph(errorMessage) : ""}
   <fieldset>
 	<legend>${geti18nString(i18n, `[${tripLegend}]`, i18n.admin.seatCount)}</legend>
 	<input type="hidden" name="trip" value="${trip}">

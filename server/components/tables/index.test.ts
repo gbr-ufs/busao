@@ -4,45 +4,42 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import { randomUUIDv7 } from "bun";
 import { set_useful_sqlite_pragmas } from "../../db/pragmas";
-import { configuration, trips } from "../../db/schema";
+import { initializeDatabase, type Trip } from "../../db/schema";
 import { enUS } from "../../i18n/enUS";
 import { dateYMDToString } from "../../shared/utils";
 import { renderAdminTripsTable } from ".";
 
 describe("Table Components", () => {
-	let SQLITE: Database;
-	let DATABASE: BunSQLiteDatabase;
+	let DATABASE: Database;
 
-	beforeEach(async () => {
-		SQLITE = new Database(":memory:");
+	beforeEach(() => {
+		DATABASE = new Database(":memory:", { strict: true });
 
-		set_useful_sqlite_pragmas(SQLITE);
+		set_useful_sqlite_pragmas(DATABASE);
+		initializeDatabase(DATABASE);
 
-		DATABASE = drizzle(SQLITE);
-
-		migrate(DATABASE, { migrationsFolder: "drizzle" });
-		DATABASE.insert(configuration)
-			.values({ id: 1, oneWaySeats: 1, returnSeats: 1 })
-			.run();
+		DATABASE.query(
+			"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?);",
+		).run(1, 1);
 	});
 
-	afterEach(async () => {
-		SQLITE.close();
+	afterEach(() => {
+		DATABASE.close();
 	});
 
 	test("[renderAdminTripsTable] Should render the table containing all trips for administration purposes", async () => {
 		const date = new Date();
-		const ana = DATABASE.insert(trips)
-			.values({
-				date: dateYMDToString(date),
-				name: "Ana",
-				trip: "oneWay",
-			})
-			.returning()
-			.get();
+		const ana = DATABASE.query<Trip, [string, string, string, string, string]>(
+			"INSERT INTO trips (id, date, name, trip, trip_token) VALUES (?, ?, ?, ?, ?) RETURNING id, date, name, trip, trip_token AS tripToken, status;",
+		).get(
+			randomUUIDv7(),
+			dateYMDToString(date),
+			"Ana",
+			"oneWay",
+			randomUUIDv7(),
+		)!;
 		const search = "Ana";
 		const table = renderAdminTripsTable(
 			enUS,

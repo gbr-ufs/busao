@@ -4,11 +4,9 @@
 
 import { Database } from "bun:sqlite";
 import { type BunRequest, escapeHTML, serve } from "bun";
-import { drizzle } from "drizzle-orm/bun-sqlite";
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { scheduleDailyReset } from "./businessLogic/scheduler";
 import { set_useful_sqlite_pragmas } from "./db/pragmas";
-import { configuration } from "./db/schema";
+import { initializeDatabase } from "./db/schema";
 import { getI18N } from "./i18n";
 import { fileResponse } from "./responses";
 import { renderIndexPage } from "./routes";
@@ -28,17 +26,17 @@ import { renderNotFoundPage } from "./views/status/notFound";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin";
 const OPENING_HOUR = parseInt(process.env.OPENING_HOUR || "9", 10);
 const MAX_SEATS = parseInt(process.env.MAX_SEATS || "40", 10);
-const SQLITE = new Database(process.env.DATABASE_URL || "data/busao.sqlite");
+const DATABASE = new Database(process.env.DATABASE_URL || "data/busao.sqlite", {
+	create: true,
+	strict: true,
+});
 
-set_useful_sqlite_pragmas(SQLITE);
+set_useful_sqlite_pragmas(DATABASE);
+initializeDatabase(DATABASE);
 
-const DATABASE = drizzle(SQLITE);
-
-migrate(DATABASE, { migrationsFolder: "drizzle" });
-DATABASE.insert(configuration)
-	.values({ id: 1, oneWaySeats: MAX_SEATS, returnSeats: MAX_SEATS })
-	.onConflictDoNothing()
-	.run();
+DATABASE.query(
+	"INSERT INTO configuration (id, one_way_seats, return_seats) VALUES (1, ?, ?) ON CONFLICT (id) DO NOTHING;",
+).run(MAX_SEATS, MAX_SEATS);
 
 scheduleDailyReset(DATABASE, new Date(), OPENING_HOUR);
 
@@ -176,10 +174,12 @@ export const server = serve({
 
 process.on("SIGINT", () => {
 	server.stop(true);
+	DATABASE.close();
 	process.exit(0);
 });
 
 process.on("SIGTERM", () => {
 	server.stop(true);
+	DATABASE.close();
 	process.exit(0);
 });
